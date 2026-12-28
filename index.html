@@ -228,6 +228,7 @@
   </style>
 </head>
 <body>
+<div role="note" style="position:relative;z-index:10;background:#14264a;color:#fff;padding:12px 20px;text-align:center;font:14px/1.5 system-ui,sans-serif;border-bottom:2px solid #f3b94d">로컬 교육용 데모 / Local demo — 실제 상담정보·여권·연락처·건강정보를 입력하지 마세요. 역할 선택은 실습용이며 서버 인증이나 권한 검증이 아닙니다.</div>
   <div class="shell">
     <aside id="sidebar" class="sidebar">
       <div class="brand">
@@ -440,7 +441,10 @@
     const $=id=>document.getElementById(id);
     const now=()=>new Date().toLocaleString();
     const uid=()=>Math.random().toString(36).slice(2,9);
-    let state=JSON.parse(localStorage.getItem(KEY)||'null')||{lang:'ko',currentUser:null,users:[],bookings:[],posts:[],reports:[],notices:[],logs:[]};
+    const initialState=()=>({lang:'ko',currentUser:null,users:[],bookings:[],posts:[],reports:[],notices:[],logs:[]});
+    let state=initialState();
+    try { const old=JSON.parse(localStorage.getItem(KEY)||'null'); if(old&&typeof old==='object'&&['users','bookings','posts','reports','notices','logs'].every(k=>Array.isArray(old[k]))) state={...initialState(),...old}; } catch(e){ console.warn('저장 데이터 읽기 실패'); }
+    const esc=v=>String(v??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 
     const i18n={
       ko:{eyebrow:'외국인센터 상담·예약·다국어 운영 플랫폼',heroTitle:'센터 운영을 앱 하나로 정리합니다',heroLead:'상담 신청, 예약 확정, 다국어 안내, 커뮤니티 문의, 신고·차단·공지까지 실제 운영 흐름을 담은 세련된 MVP입니다.',users:'회원',bookings:'상담예약',reports:'신고',notices:'공지',phoneTitle:'오늘의 센터 업무',phoneSub:'예약 검토와 다국어 안내를 빠르게 처리하세요.',quickBooking:'상담 예약',quickBookingSub:'비자·생활·행정',quickCommunity:'커뮤니티',quickCommunitySub:'질문과 답변',quickTranslate:'번역 도우미',quickTranslateSub:'운영 문구 번역',quickAdmin:'관리자',quickAdminSub:'검토·제재·로그'},
@@ -454,7 +458,7 @@
       bring:{en:'Please bring your passport and alien registration card.',zh:'请携带护照和外国人登记证。',vi:'Vui lòng mang theo hộ chiếu và thẻ đăng ký người nước ngoài.',ru:'Пожалуйста, принесите паспорт и регистрационную карту иностранца.'},
       review:{en:'We will contact you after admin review.',zh:'管理员审核后会联系您。',vi:'Chúng tôi sẽ liên hệ sau khi quản trị viên xem xét.',ru:'Мы свяжемся с вами после проверки администратором.'}
     };
-    function save(){localStorage.setItem(KEY,JSON.stringify(state))}
+    function save(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){toast('브라우저 저장 실패 — 데이터가 유지되지 않을 수 있습니다.')}}
     function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),1600)}
     function log(action){state.logs.unshift({id:uid(),time:now(),action});save()}
     function toggleMenu(){ $('sidebar').classList.toggle('open') }
@@ -526,8 +530,13 @@
     }
     function badge(status){
       const label={pending:'접수',confirmed:'확정',completed:'완료',blocked:'차단',open:'진행중',review:'검토중',closed:'완료'}[status]||status;
-      return '<span class="badge '+status+'">'+label+'</span>';
+      const valid=['pending','confirmed','completed','blocked','open','review','closed'].includes(status)?status:'review'; return '<span class="badge '+valid+'">'+esc(label)+'</span>';
     }
+    document.addEventListener('click',e=>{const btn=e.target.closest('[data-care-action]');if(!btn)return;const id=btn.dataset.careId, action=btn.dataset.careAction;
+      const actions={deleteBooking,closePost,deletePost,blockUser,closeReport,deleteNotice};
+      if(action==='setBookingStatus'&&['confirmed','completed'].includes(btn.dataset.careStatus))setBookingStatus(id,btn.dataset.careStatus);
+      else if(Object.prototype.hasOwnProperty.call(actions,action))actions[action](id);
+    });
     function qfilter(arr, fields){
       const q=($('globalSearch')?.value||'').toLowerCase().trim();
       if(!q) return arr;
@@ -535,25 +544,25 @@
     }
     function renderBookings(){
       const list=qfilter(state.bookings,['name','contact','type','memo','lang']);
-      $('bookingList').innerHTML=list.length?list.map(b=>`<div class="item"><div class="item-head"><b>${b.name} · ${b.type}</b>${badge(b.status)}</div><div class="muted">${b.date} ${b.time} · ${b.lang} · ${b.contact}</div><div>${b.memo}</div></div>`).join(''):'<div class="empty">예약이 없습니다.</div>';
-      $('adminBookingList').innerHTML=list.length?list.map(b=>`<div class="item"><div class="item-head"><b>${b.name} · ${b.type}</b>${badge(b.status)}</div><div class="muted">${b.date} ${b.time} · ${b.lang} · ${b.contact}</div><div>${b.memo}</div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" onclick="setBookingStatus('${b.id}','confirmed')">확정</button><button class="btn small" onclick="setBookingStatus('${b.id}','completed')">완료</button><button class="btn small danger" onclick="deleteBooking('${b.id}')">삭제</button></div></div>`).join(''):'<div class="empty">관리할 예약이 없습니다.</div>';
+      $('bookingList').innerHTML=list.length?list.map(b=>`<div class="item"><div class="item-head"><b>${esc(b.name)} · ${esc(b.type)}</b>${badge(b.status)}</div><div class="muted">${esc(b.date)} ${esc(b.time)} · ${esc(b.lang)} · ${esc(b.contact)}</div><div>${esc(b.memo)}</div></div>`).join(''):'<div class="empty">예약이 없습니다.</div>';
+      $('adminBookingList').innerHTML=list.length?list.map(b=>`<div class="item"><div class="item-head"><b>${esc(b.name)} · ${esc(b.type)}</b>${badge(b.status)}</div><div class="muted">${esc(b.date)} ${esc(b.time)} · ${esc(b.lang)} · ${esc(b.contact)}</div><div>${esc(b.memo)}</div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" data-care-action="setBookingStatus" data-care-id="${esc(b.id)}" data-care-status="confirmed">확정</button><button class="btn small" data-care-action="setBookingStatus" data-care-id="${esc(b.id)}" data-care-status="completed">완료</button><button class="btn small danger" data-care-action="deleteBooking" data-care-id="${esc(b.id)}">삭제</button></div></div>`).join(''):'<div class="empty">관리할 예약이 없습니다.</div>';
     }
     function renderPosts(){
       const list=qfilter(state.posts,['title','body','author']);
-      $('postList').innerHTML=list.length?list.map(p=>`<div class="item"><div class="item-head"><b>${p.title}</b>${badge(p.status)}</div><div>${p.body}</div><div class="muted">${p.author} · ${p.created}</div></div>`).join(''):'<div class="empty">게시글이 없습니다.</div>';
-      $('adminPostList').innerHTML=list.length?list.map(p=>`<div class="item"><div class="item-head"><b>${p.title}</b>${badge(p.status)}</div><div>${p.body}</div><div class="muted">${p.author} · ${p.created}</div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" onclick="closePost('${p.id}')">처리완료</button><button class="btn small danger" onclick="deletePost('${p.id}')">삭제</button></div></div>`).join(''):'<div class="empty">게시글이 없습니다.</div>';
+      $('postList').innerHTML=list.length?list.map(p=>`<div class="item"><div class="item-head"><b>${esc(p.title)}</b>${badge(p.status)}</div><div>${esc(p.body)}</div><div class="muted">${esc(p.author)} · ${esc(p.created)}</div></div>`).join(''):'<div class="empty">게시글이 없습니다.</div>';
+      $('adminPostList').innerHTML=list.length?list.map(p=>`<div class="item"><div class="item-head"><b>${esc(p.title)}</b>${badge(p.status)}</div><div>${esc(p.body)}</div><div class="muted">${esc(p.author)} · ${esc(p.created)}</div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" data-care-action="closePost" data-care-id="${esc(p.id)}">처리완료</button><button class="btn small danger" data-care-action="deletePost" data-care-id="${esc(p.id)}">삭제</button></div></div>`).join(''):'<div class="empty">게시글이 없습니다.</div>';
     }
     function renderAdmin(){
       const users=qfilter(state.users,['name','email','role']);
-      $('adminUserList').innerHTML=users.length?users.map(u=>`<div class="item"><div class="item-head"><b>${u.name} · ${u.email}</b>${u.blocked?badge('blocked'):'<span class="badge confirmed">정상</span>'}</div><div class="muted">역할: ${u.role} · 가입: ${u.created}</div><button class="btn small danger" onclick="blockUser('${u.email}')">${u.blocked?'차단 해제':'차단'}</button></div>`).join(''):'<div class="empty">회원이 없습니다.</div>';
-      $('adminReportList').innerHTML=state.reports.length?state.reports.map(r=>`<div class="item"><div class="item-head"><b>${r.target}</b>${badge(r.status)}</div><div>${r.reason}</div><div class="muted">${r.created}</div><button class="btn small" onclick="closeReport('${r.id}')">처리완료</button></div>`).join(''):'<div class="empty">신고가 없습니다.</div>';
-      $('adminNoticeList').innerHTML=state.notices.length?state.notices.map(n=>`<div class="item"><div class="item-head"><b>${n.title}</b><span class="badge confirmed">게시</span></div><div>${n.body}</div><div class="muted">${n.created}</div><button class="btn small danger" onclick="deleteNotice('${n.id}')">삭제</button></div>`).join(''):'<div class="empty">공지사항이 없습니다.</div>';
-      $('adminLogList').innerHTML=state.logs.length?state.logs.slice(0,50).map(l=>`<div class="item"><b>${l.action}</b><div class="muted">${l.time}</div></div>`).join(''):'<div class="empty">로그가 없습니다.</div>';
+      $('adminUserList').innerHTML=users.length?users.map(u=>`<div class="item"><div class="item-head"><b>${esc(u.name)} · ${esc(u.email)}</b>${u.blocked?badge('blocked'):'<span class="badge confirmed">정상</span>'}</div><div class="muted">역할: ${esc(u.role)} · 가입: ${esc(u.created)}</div><button class="btn small danger" data-care-action="blockUser" data-care-id="${esc(u.email)}">${u.blocked?'차단 해제':'차단'}</button></div>`).join(''):'<div class="empty">회원이 없습니다.</div>';
+      $('adminReportList').innerHTML=state.reports.length?state.reports.map(r=>`<div class="item"><div class="item-head"><b>${esc(r.target)}</b>${badge(r.status)}</div><div>${esc(r.reason)}</div><div class="muted">${esc(r.created)}</div><button class="btn small" data-care-action="closeReport" data-care-id="${esc(r.id)}">처리완료</button></div>`).join(''):'<div class="empty">신고가 없습니다.</div>';
+      $('adminNoticeList').innerHTML=state.notices.length?state.notices.map(n=>`<div class="item"><div class="item-head"><b>${esc(n.title)}</b><span class="badge confirmed">게시</span></div><div>${esc(n.body)}</div><div class="muted">${esc(n.created)}</div><button class="btn small danger" data-care-action="deleteNotice" data-care-id="${esc(n.id)}">삭제</button></div>`).join(''):'<div class="empty">공지사항이 없습니다.</div>';
+      $('adminLogList').innerHTML=state.logs.length?state.logs.slice(0,50).map(l=>`<div class="item"><b>${esc(l.action)}</b><div class="muted">${esc(l.time)}</div></div>`).join(''):'<div class="empty">로그가 없습니다.</div>';
     }
     function renderProfile(){
       const u=state.currentUser;
       $('rolePill').textContent=u?(u.role+' · '+u.name):'Guest';
-      $('currentUserBox').innerHTML=u?`<b>${u.name}</b><div>${u.email}</div><div class="muted">역할: ${u.role}</div>`:'<div class="empty">로그인 정보가 없습니다.</div>';
+      $('currentUserBox').innerHTML=u?`<b>${esc(u.name)}</b><div>${esc(u.email)}</div><div class="muted">역할: ${esc(u.role)}</div>`:'<div class="empty">로그인 정보가 없습니다.</div>';
       $('pfName').value=u?.name||''; $('pfEmail').value=u?.email||''; $('pfRole').value=u?.role||'user';
     }
     function renderCounts(){
@@ -565,8 +574,8 @@
     }
     function seedDemo(){
       state.users=[
-        {id:uid(),name:'Admin Lee',email:'admin@gccenter.kr',role:'admin',blocked:false,created:now()},
-        {id:uid(),name:'Counselor Park',email:'counselor@gccenter.kr',role:'counselor',blocked:false,created:now()},
+        {id:uid(),name:'Admin Lee',email:'staff@example.org',role:'admin',blocked:false,created:now()},
+        {id:uid(),name:'Counselor Park',email:'staff@example.org',role:'counselor',blocked:false,created:now()},
         {id:uid(),name:'Maria Nguyen',email:'maria@example.com',role:'user',blocked:false,created:now()}
       ];
       state.currentUser=state.users[0];
@@ -586,3 +595,4 @@
   </script>
 </body>
 </html>
+
